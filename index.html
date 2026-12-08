@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GREEN-API: тестовое задание</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font: 14px/1.4 system-ui, sans-serif; color: #1d1d1f; background: #fff; }
+    main { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 32px; max-width: 1100px; margin: 0 auto; }
+    section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 28px; }
+    input, textarea, button { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid #b8b8bd; border-radius: 6px; }
+    textarea { resize: vertical; }
+    button { cursor: pointer; background: #f2f2f4; }
+    button:hover:enabled { background: #e4e4e8; }
+    button:disabled { cursor: wait; opacity: .55; }
+    summary { cursor: pointer; color: #666; }
+    details input { margin-top: 8px; }
+    .response { display: flex; flex-direction: column; gap: 8px; }
+    #response { flex: 1; min-height: 480px; background: #fafafa; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <div>
+    <section>
+      <input id="idInstance" placeholder="idInstance" aria-label="idInstance" inputmode="numeric" autocomplete="off">
+      <input id="apiToken" type="password" placeholder="ApiTokenInstance" aria-label="ApiTokenInstance" autocomplete="off">
+      <details>
+        <summary>apiUrl (необязательно)</summary>
+        <input id="apiUrl" aria-label="apiUrl" value="https://api.green-api.com">
+      </details>
+    </section>
+
+    <section>
+      <button data-method="getSettings">getSettings</button>
+      <button data-method="getStateInstance">getStateInstance</button>
+    </section>
+
+    <section>
+      <input id="messageChatId" placeholder="77771234567" aria-label="Номер получателя сообщения">
+      <textarea id="message" rows="3" placeholder="Hello World!" aria-label="Текст сообщения"></textarea>
+      <button data-method="sendMessage">sendMessage</button>
+    </section>
+
+    <section>
+      <input id="fileChatId" placeholder="77771234567" aria-label="Номер получателя файла">
+      <input id="fileUrl" type="url" placeholder="https://my.site.com/img/horse.png" aria-label="Ссылка на файл">
+      <button data-method="sendFileByUrl">sendFileByUrl</button>
+    </section>
+  </div>
+
+  <div class="response">
+    <label for="response">Ответ:</label>
+    <textarea id="response" readonly></textarea>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const buttons = document.querySelectorAll('button[data-method]');
+
+  function required(id, name) {
+    const value = $(id).value.trim();
+    if (!value) throw new Error(`Заполните поле «${name}»`);
+    return value;
+  }
+
+  // 77771234567 или +7 (777) 123-45-67 -> 77771234567@c.us; готовый chatId не меняется
+  function toChatId(value) {
+    if (value.includes('@')) return value;
+    const digits = value.replace(/\D/g, '');
+    if (!digits) throw new Error('Некорректный номер получателя');
+    return `${digits}@c.us`;
+  }
+
+  function fileNameFromUrl(value) {
+    let url;
+    try { url = new URL(value); } catch { throw new Error('Некорректная ссылка на файл'); }
+    const name = decodeURIComponent(url.pathname.split('/').pop());
+    if (!/\.[a-z0-9]+$/i.test(name)) {
+      throw new Error('Ссылка должна заканчиваться именем файла с расширением, например horse.png');
+    }
+    return name;
+  }
+
+  // Тело запроса для POST-методов; у GET-методов его нет
+  const bodies = {
+    sendMessage: () => ({
+      chatId: toChatId(required('messageChatId', 'Номер получателя')),
+      message: required('message', 'Текст сообщения'),
+    }),
+    sendFileByUrl: () => {
+      const chatId = toChatId(required('fileChatId', 'Номер получателя'));
+      const urlFile = required('fileUrl', 'Ссылка на файл');
+      return { chatId, urlFile, fileName: fileNameFromUrl(urlFile) };
+    },
+  };
+
+  async function callMethod(method) {
+    const id = required('idInstance', 'idInstance');
+    const token = required('apiToken', 'ApiTokenInstance');
+    const base = required('apiUrl', 'apiUrl').replace(/\/+$/, '');
+    const url = `${base}/waInstance${encodeURIComponent(id)}/${method}/${encodeURIComponent(token)}`;
+
+    const options = bodies[method]
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodies[method]()) }
+      : { method: 'GET' };
+
+    const res = await fetch(url, options);
+    const text = await res.text();
+    let data = text;
+    try { data = JSON.stringify(JSON.parse(text), null, 2); } catch { /* ответ не в JSON */ }
+    return `${method}: HTTP ${res.status}\n\n${data || '(пустой ответ)'}`;
+  }
+
+  buttons.forEach((button) => button.addEventListener('click', async () => {
+    buttons.forEach((b) => (b.disabled = true));
+    $('response').value = 'Выполняется запрос...';
+    try {
+      $('response').value = await callMethod(button.dataset.method);
+    } catch (error) {
+      $('response').value = error instanceof TypeError
+        ? 'Сетевая ошибка: проверьте apiUrl и подключение к интернету'
+        : `Ошибка: ${error.message}`;
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }));
+</script>
+</body>
+</html>
